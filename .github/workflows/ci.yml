@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      # No package-lock.json in repo yet, so npm ci cannot be used.
+      # --ignore-scripts: installing deps must not execute package scripts.
+      - run: npm install --ignore-scripts
+      - name: Syntax check
+        run: |
+          for f in src/*.js bin/*.js; do node --check "$f"; done
+      - name: Unit tests (mocked HTTP, no live calls)
+        run: npm test
