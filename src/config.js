@@ -3,6 +3,7 @@ const path = require('path');
 const os = require('os');
 const chalk = require('chalk');
 const { execSync } = require('child_process');
+const { validateTelegramConfig } = require('./auth');
 
 const CONFIG_FILE = path.join(os.homedir(), '.tmux-telegram', 'config.json');
 
@@ -13,13 +14,24 @@ function loadConfig() {
     process.exit(1);
   }
 
+  let config;
   try {
-    const config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-    return config;
+    config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
   } catch (err) {
     console.error(chalk.red('❌ Failed to load config:'), err.message);
     process.exit(1);
   }
+
+  try {
+    const normalized = validateTelegramConfig(config.telegram);
+    config.telegram.allowedUserId = normalized.allowedUserId;
+    config.telegram.chatId = normalized.chatId;
+  } catch (err) {
+    console.error(chalk.red('❌ Invalid config:'), err.message);
+    process.exit(1);
+  }
+
+  return config;
 }
 
 function commandExists(command) {
@@ -68,5 +80,6 @@ function checkDependencies() {
 module.exports = {
   loadConfig,
   commandExists,
-  checkDependencies
+  checkDependencies,
+  CONFIG_FILE
 };

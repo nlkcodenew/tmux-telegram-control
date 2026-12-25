@@ -6,7 +6,8 @@ tmux-telegram-control gives one authorized Telegram user remote
 keystroke access to tmux sessions on the host. That is remote shell
 access by design. The security boundary is:
 
-1. Your Telegram account (the configured `allowedUserId`), and
+1. Your Telegram account (the configured `allowedUserId`), optionally
+   restricted to one configured `chatId`, and
 2. Your bot token, stored in `~/.tmux-telegram/config.json`.
 
 Compromise of either is compromise of every tmux session the bot's OS
@@ -16,9 +17,14 @@ allowlist, no second factor, and no audit log in this version.
 ## Hardening checklist
 
 - Run the bot as a dedicated, unprivileged OS user — never root.
-- Use a private chat with the bot. The authorized user can invoke the
-  bot in any chat it can see, and pane output is posted to that chat.
-- Keep `~/.tmux-telegram/` mode `700` and `config.json` mode `600`.
+- Set `telegram.chatId` to your private chat ID. When set, messages
+  and callbacks from other chats are silently dropped. When unset,
+  the authorized user can invoke the bot in any chat it can see and
+  pane output is posted there (the bot warns about this at startup).
+- Unauthorized users/chats receive no reply (silent drop), so the bot
+  is not an existence oracle.
+- `~/.tmux-telegram/` is created mode `700` and `config.json` /
+  `state.json` are written mode `600` atomically. Keep them that way.
   Never commit the config or paste the token into issues, logs, or chat.
 - Rotate the bot token via @BotFather immediately if it may have
   leaked, and review which sessions were attached afterwards.

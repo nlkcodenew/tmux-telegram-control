@@ -91,15 +91,23 @@ Send `/start` to your bot after starting it.
 }
 ```
 
-- `allowedUserId` must be a JSON number. Only this Telegram user can
-  control the bot, in any chat the bot can see — prefer a private chat
-  with the bot, because output is posted to the chat you invoke it in.
-- `chatId` is currently informational; authorization is by user ID.
+- `allowedUserId` must be a positive integer JSON number (a string is
+  rejected at startup). Only this Telegram user can control the bot.
+- `chatId` (recommended): when set to an integer chat ID (negative for
+  group chats), messages and button callbacks from any other chat are
+  silently dropped, so pane output cannot be pulled into a group.
+  When `chatId` is `null`, the authorized user can invoke the bot in
+  any chat it can see and output is posted there; the bot logs a
+  startup warning in that case. Prefer your private chat ID.
+- Unauthorized users and chats get no reply at all (silent drop), so
+  the bot does not confirm its presence to strangers.
 
 ## Security model
 
 - Authorization is a single numeric Telegram user ID, checked on both
-  messages and inline-button callbacks. There is no password, no second
+  messages and inline-button callbacks, plus the configured `chatId`
+  when set. Unauthorized attempts are dropped silently. There is no
+  password, no second
   factor, and no per-command restriction: the authorized user gets a
   full shell in the attached tmux session, by design.
 - The bot token is equivalent to control of the bot. Keep
