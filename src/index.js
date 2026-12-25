@@ -47,7 +47,6 @@ async function init() {
   Object.assign(currentSessions, loadedSessions);
 
   console.log(chalk.green('✅ Configuration loaded'));
-  console.log(chalk.gray('   Bot token:'), config.telegram.botToken.substring(0, 20) + '...');
   console.log(chalk.gray('   Allowed user:'), config.telegram.allowedUserId);
   console.log('');
 

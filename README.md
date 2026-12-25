@@ -1,269 +1,142 @@
-# 🤖 tmux-telegram-control
+# tmux-telegram-control
 
-[![npm version](https://badge.fury.io/js/tmux-telegram-control.svg)](https://www.npmjs.com/package/tmux-telegram-control)
-[![GitHub](https://img.shields.io/github/license/nlkcodenew/tmux-telegram-control)](https://github.com/nlkcodenew/tmux-telegram-control)
+Control tmux sessions on your own machine from Telegram: list sessions,
+view pane output, watch output update, and send keystrokes or commands —
+from your phone, without opening an SSH session.
 
-> Control your tmux sessions remotely via Telegram - view output, send commands, create sessions, all from your phone 📱
+> **Read the security model first.** This bot is remote shell access to
+> the machine it runs on, gated by a single Telegram user ID. Anyone who
+> can send messages as that user — or who obtains your bot token — can
+> run arbitrary commands as the OS user running the bot. Run it only on
+> machines and accounts where that trade-off is acceptable, and see
+> [SECURITY.md](SECURITY.md).
 
-## 💡 The Idea
+## Features
 
-Ever wanted to check your long-running build, restart a crashed service, or monitor logs while you're away from your computer? 
+- List, create, attach to, and kill tmux sessions from Telegram
+- View the last N lines of pane output (`/o`, default 60 lines)
+- Watch mode: one message auto-edited as output changes (`/watch`)
+- Send text/commands to the attached session (`/s <text>`), plus
+  Enter / Ctrl+C / Ctrl+D shortcuts
+- Inline keyboards for session selection and quick actions
+- Optional error-pattern highlighting and error notifications
+- State persistence: attached session and watch mode survive bot restarts
+- Single-user allowlist: messages and button callbacks from any other
+  Telegram user ID are rejected
 
-**tmux-telegram-control** turns your Telegram into a remote terminal. No SSH, no VPN, no port forwarding - just a simple bot that connects your tmux sessions to your phone.
+Not included: multi-user support, per-command allowlists, audit logging,
+or end-to-end encryption beyond Telegram's own transport. Pane output
+you request is sent to Telegram's servers, like any bot message.
 
-### Real-world use cases:
+## Requirements
 
-- 🏗️ **Check build progress** - "Is my Docker build done yet?"
-- 🔥 **Emergency fixes** - Server down at 2 AM? Restart it from bed
-- 📊 **Monitor logs** - Watch real-time output without opening laptop
-- 🚀 **Deploy from anywhere** - Run deployment scripts from your phone
-- 🧪 **Long-running tests** - Check test results during lunch
-- 💻 **Multiple servers** - Control dev/staging/prod from one chat
+- Linux or macOS with `tmux` installed (Windows: use WSL)
+- Node.js 18 or newer
+- A Telegram bot token from [@BotFather](https://t.me/botfather)
+- Your numeric Telegram user ID (e.g. from
+  [@userinfobot](https://t.me/userinfobot))
 
-## ✨ Features
+## Install
 
-### Core Features
-- 📋 **List sessions** - See all running tmux sessions
-- 👀 **View output** - Read terminal output (last 60 lines)
-- ⌨️ **Send commands** - Type and execute commands remotely
-- ➕ **Create sessions** - Start new tmux sessions on-the-fly
-- 🔄 **Attach/switch** - Jump between different sessions
-- 📺 **Watch mode** - Auto-refresh output every 2 seconds
-
-### Smart Features
-- 🎯 **Context-aware buttons** - Different actions based on terminal state
-  - Waiting for input? → Yes/No buttons appear
-  - Process running? → Ctrl+C button appears
-  - At prompt? → Run/Watch buttons appear
-- 🚨 **Error detection** - Automatically highlights errors in output
-- 🔐 **User authentication** - Only authorized Telegram user can control
-- 🎨 **Syntax highlighting** - Errors shown in red, easy to spot
-
-### Control Keys
-- `Ctrl+C` - Stop running process
-- `Ctrl+D` - Send EOF / exit
-- `Enter` - Send newline
-- Custom commands via `/s <command>`
-
-## 📦 Installation
-
-### Prerequisites
-- **Linux or macOS** (Windows users: use WSL)
-- Node.js 14+ 
-- tmux installed (`sudo apt install tmux` or `brew install tmux`)
-- A Telegram bot token (get from [@BotFather](https://t.me/botfather))
-
-### Windows Users
-This package requires `tmux` which is not available on Windows. Use WSL (Windows Subsystem for Linux):
 ```bash
-# Install WSL (PowerShell as Admin)
-wsl --install
-
-# Open WSL terminal, then:
-sudo apt update
-sudo apt install tmux nodejs npm
 npm install -g tmux-telegram-control
+tmux-telegram init     # prompts for bot token + your user ID
+tmux-telegram start    # foreground; add -d for background daemon
 ```
 
-### Quick Start
+Configuration is stored in `~/.tmux-telegram/config.json` (mode `600`).
+It contains your bot token — treat it as a password.
+
+Optional systemd service:
 
 ```bash
-# Install globally
-npm install -g tmux-telegram-control
-
-# Initialize (interactive setup)
-tmux-telegram init
-# → Enter your Telegram bot token
-# → Enter your Telegram user ID
-# → Enter chat ID (optional, for group chats)
-
-# Start the bot
-tmux-telegram start
-
-# Or install as system service (auto-start on boot)
 tmux-telegram install-service
-sudo systemctl enable tmux-telegram
-sudo systemctl start tmux-telegram
+sudo systemctl enable --now tmux-telegram
 ```
 
-## 🚀 Getting Started
+## Usage
 
-### 1. Create a Telegram Bot
+| Command | Description |
+|---|---|
+| `/start`, `/help` | Show help |
+| `/menu` | Quick actions for the attached session |
+| `/ls` | List sessions (tap to attach) |
+| `/new <name>` | Create a session (`A–Z a–z 0–9 _ -` only) |
+| `/attach <name>` | Select a session and show its output |
+| `/kill <name>` | Kill a session (no name: pick from a menu) |
+| `/o` | Show current pane output |
+| `/watch`, `/unwatch` | Start/stop auto-updating output |
+| `/s <text>` | Send text + Enter to the attached session |
+| `/e`, `/c`, `/d` | Enter, Ctrl+C, Ctrl+D |
+| `/session` | Show the attached session |
+| `/error_notify` | Toggle error notifications |
 
-1. Open Telegram and search for [@BotFather](https://t.me/botfather)
-2. Send `/newbot` and follow instructions
-3. Copy the bot token (looks like `123456789:ABCdefGHIjklMNOpqrsTUVwxyz`)
+Send `/start` to your bot after starting it.
 
-### 2. Get Your User ID
+## Configuration
 
-1. Search for [@userinfobot](https://t.me/userinfobot) on Telegram
-2. Start the bot - it will show your user ID (e.g., `8339012918`)
-
-### 3. Initialize
-
-```bash
-tmux-telegram init
-```
-
-Enter your bot token and user ID when prompted. Config is saved to `~/.tmux-telegram/config.json`.
-
-### 4. Start the Bot
-
-```bash
-tmux-telegram start
-```
-
-### 5. Open Telegram
-
-Send `/start` to your bot. You should see:
-
-```
-🤖 Tmux Control Bot
-
-Quick Commands:
-/ls — List sessions
-/new <name> — Create new session
-/attach <name> — Select session
-/o — View screen output
-/watch — Realtime mode
-...
-```
-
-## 📖 Usage Examples
-
-### List all tmux sessions
-```
-/ls
-```
-Bot shows buttons for each session. Click to attach.
-
-### Create a new session
-```
-/new myproject
-```
-Or click "➕ New Session" button in `/ls`
-
-### View current output
-```
-/o
-```
-Shows last 60 lines of terminal output.
-
-### Send a command
-```
-/s ls -la
-```
-Executes `ls -la` in current session.
-
-### Watch mode (auto-refresh)
-```
-/watch
-```
-Output updates every 2 seconds. Use `/unwatch` to stop.
-
-### Quick actions
-When viewing output, bot shows context-aware buttons:
-- **At prompt**: Run, Watch
-- **Process running**: Ctrl+C, Watch  
-- **Waiting for input**: Yes, No, Watch
-- **Error detected**: Retry, Logs, Ctrl+C
-
-## ⚙️ Configuration
-
-Config file: `~/.tmux-telegram/config.json`
+`~/.tmux-telegram/config.json`:
 
 ```json
 {
   "telegram": {
     "botToken": "YOUR_BOT_TOKEN",
-    "allowedUserId": 8339012918,
-    "chatId": "-1234567890"  // Optional, for group chats
+    "allowedUserId": 123456789,
+    "chatId": null
   },
   "tmux": {
-    "outputLines": 60,  // Lines to show in /o command
-    "watchInterval": 2000  // Watch mode refresh interval (ms)
+    "outputLines": 60,
+    "watchInterval": 2000
   }
 }
 ```
 
-## 🔧 Commands Reference
+- `allowedUserId` must be a JSON number. Only this Telegram user can
+  control the bot, in any chat the bot can see — prefer a private chat
+  with the bot, because output is posted to the chat you invoke it in.
+- `chatId` is currently informational; authorization is by user ID.
 
-| Command | Description |
-|---------|-------------|
-| `/start`, `/help` | Show help message |
-| `/ls` | List all tmux sessions |
-| `/new <name>` | Create new session |
-| `/attach <name>` | Attach to session |
-| `/kill <name>` | Delete a session |
-| `/o` | View output (one-time) |
-| `/watch` | Start realtime watch mode |
-| `/unwatch` | Stop watch mode |
-| `/s <text>` | Send command |
-| `/e` | Press Enter |
-| `/c` | Send Ctrl+C |
-| `/d` | Send Ctrl+D |
-| `/session` | Show current session |
+## Security model
 
-## 🔄 Updating
+- Authorization is a single numeric Telegram user ID, checked on both
+  messages and inline-button callbacks. There is no password, no second
+  factor, and no per-command restriction: the authorized user gets a
+  full shell in the attached tmux session, by design.
+- The bot token is equivalent to control of the bot. Keep
+  `~/.tmux-telegram/` private, never commit `config.json`, and rotate
+  the token via @BotFather if it may have leaked.
+- tmux is invoked with argument arrays (no shell string interpolation)
+  for session operations; text sent with `/s` is typed into the pane
+  exactly as if you typed it, including shell metacharacters.
+- Local state (`~/.tmux-telegram/state.json`, mode `600`) stores session
+  names, chat IDs, and message IDs so watch mode can resume. Logs may
+  contain session names, commands you sent, and your user ID.
+- Do not run the bot as root. Prefer a dedicated OS user whose tmux
+  sessions contain only what you are willing to expose to Telegram.
 
-To update to the latest version:
+See [SECURITY.md](SECURITY.md) for reporting and hardening notes.
+
+## Optional: Grok pane summaries (experimental, not wired up yet)
+
+`src/grok-summarize.js` contains an opt-in, disabled-by-default module
+that can summarize pane output with xAI's Grok API. It is **not**
+connected to any Telegram command in this version. Design, safeguards
+(truncation, best-effort secret redaction, key from environment only),
+and the planned allowlist-gated `/summary` command are documented in
+[docs/grok-integration.md](docs/grok-integration.md). Do not enable it
+on panes that print secrets; redaction is best-effort, not a guarantee.
+
+## Development
 
 ```bash
-# Easy way - automatic stop/restart
-tmux-telegram update
-
-# Manual way
-tmux-telegram stop
-npm install -g tmux-telegram-control@latest
-tmux-telegram start -d
+npm test          # node --test (unit tests, mocked HTTP; no live calls)
+node --check src/index.js
 ```
 
-**Note:** Your configuration in `~/.tmux-telegram/config.json` is preserved during updates.
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Please do not include real bot tokens, user IDs, or pane output with
+secrets in issues or pull requests.
 
-## 🛡️ Security
+## License
 
-- **User authentication**: Only your Telegram user ID can control the bot
-- **No data storage**: Bot doesn't store any commands or output
-- **Local only**: Bot runs on your machine, no cloud service
-- **Token security**: Config file has `600` permissions (owner read/write only)
-
-## 🐛 Troubleshooting
-
-### Bot doesn't respond
-```bash
-# Check if service is running
-sudo systemctl status tmux-telegram
-
-# Check logs
-sudo journalctl -u tmux-telegram -f
-```
-
-### "Session not found" error
-```bash
-# List actual tmux sessions
-tmux list-sessions
-
-# Make sure session name matches exactly
-```
-
-### Permission denied
-```bash
-# Make sure config file has correct permissions
-chmod 600 ~/.tmux-telegram/config.json
-```
-
-## 🤝 Contributing
-
-Contributions welcome! Please open an issue or PR.
-
-## 📄 License
-
-MIT
-
-## 🙏 Credits
-
-Inspired by the need to check build progress without opening a laptop.
-
----
-
-**Made with ❤️ for developers who work remotely**
+MIT — see [LICENSE](LICENSE).
