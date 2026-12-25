@@ -2,6 +2,48 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - 2026-12-25
+
+### Security
+- Enforce `telegram.chatId` when configured: messages and callbacks from
+  other chats are ignored, and saved watch sessions do not resume into a
+  non-allowed chat. Unset `chatId` keeps legacy behavior with a startup
+  warning.
+- Unauthorized users are silently dropped (no reply, no callback answer),
+  removing the bot-existence oracle.
+- Config, state, log, and PID files are written privately (`0600`, config
+  dir `0700`) via same-directory temp file + rename, fixing a
+  write-then-chmod race and correcting pre-existing loose permissions.
+- Removed startup log line that printed the first 20 characters of the
+  Telegram bot token.
+- `/s` now uses tmux literal mode (`send-keys -l`), so text like `C-c` or
+  `Enter` is typed, not interpreted as keys. Use `/c` for Ctrl+C.
+
+### Added
+- Config validation at startup: `allowedUserId` must be a positive
+  integer, `chatId` an integer (negative group IDs allowed); invalid
+  config fails fast with a token-free error. Legacy string `chatId` is
+  normalized.
+- Telegram API 429 handling: bounded retries honoring `retry_after`
+  (watch/poll loops back off accordingly).
+- Optional Grok summary module (`src/grok-summarize.js`), disabled by
+  default and not wired into bot commands; requires explicit env opt-in
+  and a user-supplied `XAI_API_KEY`. See `docs/grok-integration.md`.
+- Test suite (`node --test`, 28 tests), GitHub Actions CI (Node 18/20/22),
+  SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, issue/PR templates.
+- Honest README rewrite (removed personal Telegram ID from examples,
+  corrected feature/security claims).
+
+### Changed
+- **Breaking:** Node >= 18 required.
+- **Breaking:** a configured `chatId` now actually restricts the bot to
+  that chat; check it before upgrading.
+- **Breaking:** string `allowedUserId` in config now fails startup;
+  store it as a number.
+- CLI `--version` now reads from `package.json` (was hardcoded 1.0.3).
+- npm tarball now uses a `files` allowlist; internal process docs are no
+  longer shipped in the package.
+
 ## [2.2.0] - 2026-04-23
 
 ### Added
