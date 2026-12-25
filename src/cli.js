@@ -4,6 +4,7 @@ const path = require('path');
 const os = require('os');
 const chalk = require('chalk');
 const { spawn } = require('child_process');
+const { ensurePrivateDir, writePrivateFile } = require('./secure-fs');
 
 const CONFIG_DIR = path.join(os.homedir(), '.tmux-telegram');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
@@ -28,8 +29,8 @@ async function init() {
       name: 'userId',
       message: 'Enter your Telegram user ID:',
       validate: (input) => {
-        if (!input || isNaN(input)) {
-          return 'Please enter a valid user ID (get from @userinfobot)';
+        if (!/^\d+$/.test(String(input).trim()) || Number(input) <= 0) {
+          return 'Please enter a valid user ID (positive integer, get from @userinfobot)';
         }
         return true;
       }
@@ -37,22 +38,25 @@ async function init() {
     {
       type: 'input',
       name: 'chatId',
-      message: 'Enter chat ID (optional, press Enter to skip):',
-      default: ''
+      message: 'Enter chat ID (recommended: your private chat ID; Enter to skip):',
+      default: '',
+      validate: (input) => {
+        const value = String(input).trim();
+        if (value === '' || (/^-?\d+$/.test(value) && Number(value) !== 0)) {
+          return true;
+        }
+        return 'Chat ID must be an integer (negative for group chats) or empty';
+      }
     }
   ]);
 
-  // Create config directory
-  if (!fs.existsSync(CONFIG_DIR)) {
-    fs.mkdirSync(CONFIG_DIR, { recursive: true });
-  }
-
-  // Create config
+  // Create config (chatId stored as a number, or null when skipped)
+  const chatIdInput = String(answers.chatId || '').trim();
   const config = {
     telegram: {
       botToken: answers.botToken,
-      allowedUserId: parseInt(answers.userId),
-      chatId: answers.chatId || null
+      allowedUserId: Number(answers.userId),
+      chatId: chatIdInput === '' ? null : Number(chatIdInput)
     },
     tmux: {
       outputLines: 60,
@@ -60,9 +64,13 @@ async function init() {
     }
   };
 
-  // Write config
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
-  fs.chmodSync(CONFIG_FILE, 0o600);
+  // Write config: directory 0o700, file 0o600, no readable window
+  writePrivateFile(CONFIG_FILE, JSON.stringify(config, null, 2));
+  if (config.telegram.chatId === null) {
+    console.log(chalk.yellow('\n⚠️  No chatId set: the authorized user can invoke the bot in any chat it can see,'));
+    console.log(chalk.yellow('   and pane output is posted there. Setting telegram.chatId to your private'));
+    console.log(chalk.yellow('   chat ID in config.json is strongly recommended.'));
+  }
 
   console.log(chalk.green('\n✅ Configuration saved to:'), CONFIG_FILE);
   console.log(chalk.yellow('\n📝 Next steps:'));
@@ -99,14 +107,16 @@ function start(options) {
       }
     }
 
-    const logStream = fs.openSync(logFile, 'a');
+    ensurePrivateDir(CONFIG_DIR);
+    const logStream = fs.openSync(logFile, 'a', 0o600);
+    fs.chmodSync(logFile, 0o600);
     const child = spawn(process.argv[0], [path.join(__dirname, 'index.js')], {
       detached: true,
       stdio: ['ignore', logStream, logStream]
     });
 
     child.unref();
-    fs.writeFileSync(pidFile, child.pid.toString());
+    writePrivateFile(pidFile, child.pid.toString());
 
     console.log(chalk.green('✅ Bot started in background'));
     console.log(chalk.gray('   PID:'), child.pid);

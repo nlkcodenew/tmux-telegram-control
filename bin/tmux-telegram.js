@@ -2,11 +2,12 @@
 
 const { program } = require('commander');
 const { init, start, stop, installService, update, clearState } = require('../src/cli');
+const { version } = require('../package.json');
 
 program
   .name('tmux-telegram')
   .description('Control tmux sessions remotely via Telegram')
-  .version('1.0.3');
+  .version(version);
 
 program
   .command('init')

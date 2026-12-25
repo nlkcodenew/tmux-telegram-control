@@ -2,6 +2,8 @@ const chalk = require('chalk');
 const { loadConfig, checkDependencies } = require('./config');
 const TelegramAPI = require('./telegram-api');
 const StateManager = require('./state-manager');
+const { isAuthorized, parseStateUserId } = require('./auth');
+const { loopBackoffMs } = require('./telegram-api');
 const {
   listSessions,
   sessionExists,
@@ -47,8 +49,14 @@ async function init() {
   Object.assign(currentSessions, loadedSessions);
 
   console.log(chalk.green('✅ Configuration loaded'));
-  console.log(chalk.gray('   Bot token:'), config.telegram.botToken.substring(0, 20) + '...');
   console.log(chalk.gray('   Allowed user:'), config.telegram.allowedUserId);
+  if (config.telegram.chatId === null) {
+    console.log(chalk.yellow('⚠️  telegram.chatId is not set: the authorized user can invoke the bot'));
+    console.log(chalk.yellow('   in any chat it can see and pane output is posted there. Setting'));
+    console.log(chalk.yellow('   telegram.chatId to your private chat ID is strongly recommended.'));
+  } else {
+    console.log(chalk.gray('   Allowed chat:'), config.telegram.chatId);
+  }
   console.log('');
 
   // Set bot commands
@@ -68,10 +76,22 @@ async function init() {
  */
 async function resumeWatchSessions(watchingToResume) {
   for (const [userId, info] of Object.entries(watchingToResume)) {
-    const uid = parseInt(userId);
+    // State keys are strings; isAuthorized strict-compares numerically.
+    const uid = parseStateUserId(userId);
+    if (uid === null) {
+      console.log(chalk.yellow('⚠️'), `Not resuming watch for ${info.session} - invalid saved user id`);
+      continue;
+    }
 
     if (!sessionExists(info.session)) {
       console.log(chalk.yellow('⚠️'), `Cannot resume watch for ${info.session} - session not found`);
+      continue;
+    }
+
+    // Do not resume posting pane output into a chat that is no longer
+    // the configured allowed chat.
+    if (!isAuthorized(config.telegram, uid, info.chatId).ok) {
+      console.log(chalk.yellow('⚠️'), `Not resuming watch for ${info.session} - saved chat is not the allowed user/chat`);
       continue;
     }
 
@@ -132,12 +152,14 @@ async function setBotCommands() {
  */
 async function startPolling() {
   let offset = null;
+  let consecutiveFailures = 0;
 
   while (true) {
     try {
       const result = await telegram.getUpdates(offset);
 
       if (result.ok && result.result) {
+        consecutiveFailures = 0;
         for (const update of result.result) {
           offset = update.update_id + 1;
 
@@ -147,10 +169,23 @@ async function startPolling() {
             await handleCallback(update.callback_query);
           }
         }
+      } else {
+        // getUpdates returns a failure object (not a throw) after its
+        // bounded 429 retries; back off here too, honoring a
+        // retry_after longer than the exponential cap in full.
+        consecutiveFailures += 1;
+        const backoff = loopBackoffMs({
+          retryAfterMs: result?.retryAfterMs,
+          baseMs: 2500,
+          consecutiveFailures
+        });
+        console.log(chalk.yellow('⚠️'), `Polling failed (attempt ${consecutiveFailures}), backing off ${backoff}ms`);
+        await sleep(backoff);
       }
     } catch (err) {
+      consecutiveFailures += 1;
       console.error(chalk.red('Polling error:'), err.message);
-      await sleep(5000);
+      await sleep(loopBackoffMs({ baseMs: 2500, consecutiveFailures }));
     }
   }
 }
@@ -163,9 +198,11 @@ async function handleMessage(message) {
   const chatId = String(message.chat.id);
   const userId = message.from.id;
 
-  // Auth check
-  if (userId !== config.telegram.allowedUserId) {
-    await telegram.sendMessage(chatId, '⛔ Unauthorized');
+  // Auth check: silent drop, no reply oracle for unauthorized
+  // users/chats. Local log only; never log the bot token.
+  const auth = isAuthorized(config.telegram, userId, chatId);
+  if (!auth.ok) {
+    console.log(chalk.yellow('🔒'), `Dropped unauthorized message (reason: ${auth.reason}, user: ${userId}, chat: ${chatId})`);
     return;
   }
 
@@ -578,6 +615,7 @@ async function unwatchCommand(chatId, userId) {
 async function startWatchLoop(userId) {
   let lastOutput = '';
   let lastErrors = [];
+  let consecutiveFailures = 0;
 
   while (watchingSessions[userId] && !watchingSessions[userId].stop) {
     const { session, messageId, chatId } = watchingSessions[userId];
@@ -615,11 +653,29 @@ async function startWatchLoop(userId) {
     const highlighted = highlightErrors(output);
     const truncated = highlighted.length > 3800 ? '...\n' + highlighted.slice(-3800) : highlighted;
 
-    await telegram.editMessage(chatId, messageId, `📺 *Watching: ${session}*\n\`\`\`\n${truncated}\n\`\`\``, {
+    const editResult = await telegram.editMessage(chatId, messageId, `📺 *Watching: ${session}*\n\`\`\`\n${truncated}\n\`\`\``, {
       parseMode: 'Markdown'
     });
 
-    await sleep(config.tmux.watchInterval);
+    if (editResult && editResult.ok) {
+      consecutiveFailures = 0;
+      await sleep(config.tmux.watchInterval);
+    } else {
+      // Back off on 429/errors instead of editing every interval.
+      // This loop retries unboundedly, so a retry_after longer than
+      // 60s is honored in full; only the exponential component is
+      // capped at 60s. Reset lastOutput so the current pane content
+      // is re-sent after the backoff.
+      consecutiveFailures += 1;
+      lastOutput = '';
+      const backoff = loopBackoffMs({
+        retryAfterMs: editResult?.retryAfterMs,
+        baseMs: config.tmux.watchInterval,
+        consecutiveFailures
+      });
+      console.log(chalk.yellow('⚠️'), `Watch edit failed (attempt ${consecutiveFailures}), backing off ${backoff}ms`);
+      await sleep(backoff);
+    }
   }
 }
 
@@ -768,12 +824,14 @@ async function handleCallback(callbackQuery) {
   const callbackId = callbackQuery.id;
   const callbackData = callbackQuery.data;
   const message = callbackQuery.message;
+  if (!message || !message.chat) return; // inline-mode callbacks carry no chat
   const chatId = String(message.chat.id);
   const userId = callbackQuery.from.id;
 
-  // Auth check
-  if (userId !== config.telegram.allowedUserId) {
-    await telegram.answerCallbackQuery(callbackId, '⛔ Unauthorized');
+  // Auth check: silent drop, do not answer unauthorized callbacks.
+  const auth = isAuthorized(config.telegram, userId, chatId);
+  if (!auth.ok) {
+    console.log(chalk.yellow('🔒'), `Dropped unauthorized callback (reason: ${auth.reason}, user: ${userId}, chat: ${chatId})`);
     return;
   }
 

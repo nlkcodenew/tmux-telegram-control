@@ -1,19 +1,15 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { ensurePrivateDir, writePrivateFile } = require('./secure-fs');
 
 const STATE_DIR = path.join(os.homedir(), '.tmux-telegram');
-const STATE_FILE = path.join(STATE_DIR, 'state.json');
 
 class StateManager {
-  constructor() {
-    this.ensureStateDir();
-  }
-
-  ensureStateDir() {
-    if (!fs.existsSync(STATE_DIR)) {
-      fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
-    }
+  constructor(stateDir = STATE_DIR) {
+    this.stateDir = stateDir;
+    this.stateFile = path.join(stateDir, 'state.json');
+    ensurePrivateDir(this.stateDir);
   }
 
   /**
@@ -36,7 +32,7 @@ class StateManager {
     };
 
     try {
-      fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+      writePrivateFile(this.stateFile, JSON.stringify(state, null, 2));
       return true;
     } catch (err) {
       console.error('Failed to save state:', err.message);
@@ -48,12 +44,12 @@ class StateManager {
    * Load state from disk
    */
   load() {
-    if (!fs.existsSync(STATE_FILE)) {
+    if (!fs.existsSync(this.stateFile)) {
       return { currentSessions: {}, watchingToResume: {} };
     }
 
     try {
-      const data = fs.readFileSync(STATE_FILE, 'utf8');
+      const data = fs.readFileSync(this.stateFile, 'utf8');
       const state = JSON.parse(data);
 
       const currentSessions = {};
@@ -82,8 +78,8 @@ class StateManager {
    * Clear state file
    */
   clear() {
-    if (fs.existsSync(STATE_FILE)) {
-      fs.unlinkSync(STATE_FILE);
+    if (fs.existsSync(this.stateFile)) {
+      fs.unlinkSync(this.stateFile);
       console.log('✅ State cleared');
     }
   }

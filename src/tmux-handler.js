@@ -44,10 +44,16 @@ function filterSeparators(output) {
 }
 
 function sendKeys(sessionName, text, pressEnter = true) {
-  const args = ['send-keys', '-t', sessionName, text];
-  if (pressEnter) args.push('Enter');
-  const result = tmux(...args);
-  return result.success;
+  // -l: literal text, so key names / leading dashes in user text are
+  // typed as-is instead of being interpreted by tmux.
+  if (text) {
+    const literal = tmux('send-keys', '-t', sessionName, '-l', '--', text);
+    if (!literal.success) return false;
+  }
+  if (pressEnter) {
+    return tmux('send-keys', '-t', sessionName, 'Enter').success;
+  }
+  return true;
 }
 
 function sendControlKey(sessionName, key) {
